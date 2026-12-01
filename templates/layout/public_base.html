@@ -5,6 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · 安心租房</title>
+  <meta name="description" content="安心租房：房东直租的个人房源信息网站，提供房源租金、面积、户型等信息，可直接电话联系房东看房。">
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://unpkg.com/htmx.org@1.9.12"></script>
   <link rel="stylesheet" href="{{asset "/static/css/app.css"}}">
@@ -23,7 +24,22 @@
     {{template "content" .}}
   </main>
   <footer class="border-t border-stone-300/70 px-5 py-8 text-center text-sm text-stone-600">
-    {{if .Settings}}联系 {{.Settings.LandlordName}}：{{.Settings.LandlordPhone}}{{else}}欢迎咨询可租房源{{end}}
+    <p class="font-bold text-stone-800">安心租房 · 房东直租房源信息</p>
+    {{if .Settings}}
+    <p class="mt-2">网站主办者：{{.Settings.LandlordName}}　联系电话：<a class="hover:text-stone-950" href="tel:{{.Settings.LandlordPhone}}">{{.Settings.LandlordPhone}}</a></p>
+    {{else}}
+    <p class="mt-2">欢迎咨询可租房源</p>
+    {{end}}
+    <p class="mt-2 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+      {{if and .Settings .Settings.ICPNumber}}
+      <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer" class="hover:text-stone-950">{{.Settings.ICPNumber}}</a>
+      {{else}}
+      <span class="text-stone-500">网站备案办理中</span>
+      {{end}}
+      {{if and .Settings .Settings.PoliceNumber .Settings.PoliceCode}}
+      <a href="https://beian.mps.gov.cn/#/query/webSearch?code={{.Settings.PoliceCode}}" target="_blank" rel="noopener noreferrer" class="hover:text-stone-950">{{.Settings.PoliceNumber}}</a>
+      {{end}}
+    </p>
   </footer>
   <script src="{{asset "/static/js/app.js"}}"></script>
 </body>

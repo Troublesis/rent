@@ -12,11 +12,25 @@ import (
 const (
 	SettingLandlordName  = "landlord_name"
 	SettingLandlordPhone = "landlord_phone"
+	SettingICPNumber     = "icp_number"
+	SettingPoliceNumber  = "police_number"
 )
 
 type Settings struct {
 	LandlordName  string
 	LandlordPhone string
+	ICPNumber     string
+	PoliceNumber  string
+}
+
+// PoliceCode returns the digits of the police filing number, used to build the
+// official query link (https://beian.mps.gov.cn/#/query/webSearch?code=...).
+func (s Settings) PoliceCode() string {
+	match := policePattern.FindStringSubmatch(s.PoliceNumber)
+	if len(match) < 2 {
+		return ""
+	}
+	return match[1]
 }
 
 type SettingsService struct {
@@ -37,6 +51,8 @@ func (s *SettingsService) GetSettings() (Settings, error) {
 	return Settings{
 		LandlordName:  valueOrDefault(settings[SettingLandlordName], s.cfg.LandlordName),
 		LandlordPhone: valueOrDefault(settings[SettingLandlordPhone], s.cfg.LandlordPhone),
+		ICPNumber:     valueOrDefault(settings[SettingICPNumber], s.cfg.ICPNumber),
+		PoliceNumber:  valueOrDefault(settings[SettingPoliceNumber], s.cfg.PoliceNumber),
 	}, nil
 }
 
@@ -49,10 +65,26 @@ func (s *SettingsService) UpdateSettings(settings Settings) error {
 	if err != nil {
 		return err
 	}
-	if err := s.settingsRepo.Set(SettingLandlordName, landlordName); err != nil {
+	icpNumber, err := validateICPNumber(settings.ICPNumber)
+	if err != nil {
 		return err
 	}
-	return s.settingsRepo.Set(SettingLandlordPhone, landlordPhone)
+	policeNumber, err := validatePoliceNumber(settings.PoliceNumber)
+	if err != nil {
+		return err
+	}
+	values := []struct{ key, value string }{
+		{SettingLandlordName, landlordName},
+		{SettingLandlordPhone, landlordPhone},
+		{SettingICPNumber, icpNumber},
+		{SettingPoliceNumber, policeNumber},
+	}
+	for _, item := range values {
+		if err := s.settingsRepo.Set(item.key, item.value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *SettingsService) GetPushConfig() (*model.PushConfig, error) {

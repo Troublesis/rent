@@ -33,6 +33,8 @@ func (h *AdminSettingsHandler) Update(c *gin.Context) {
 	settings := service.Settings{
 		LandlordName:  strings.TrimSpace(c.PostForm("landlord_name")),
 		LandlordPhone: strings.TrimSpace(c.PostForm("landlord_phone")),
+		ICPNumber:     strings.TrimSpace(c.PostForm("icp_number")),
+		PoliceNumber:  strings.TrimSpace(c.PostForm("police_number")),
 	}
 	if settings.LandlordName == "" || settings.LandlordPhone == "" {
 		pushConfig, _ := h.settingsService.GetPushConfig()

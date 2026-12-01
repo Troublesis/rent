@@ -23,6 +23,8 @@ type Config struct {
 	LandlordPhone string
 	PushPlusToken string
 	AppTimezone   string
+	ICPNumber     string
+	PoliceNumber  string
 }
 
 func Load() (Config, error) {
@@ -41,6 +43,8 @@ func Load() (Config, error) {
 		LandlordPhone: getEnv("LANDLORD_PHONE", "13800000000"),
 		PushPlusToken: getEnv("PUSHPLUS_TOKEN", ""),
 		AppTimezone:   getEnv("APP_TIMEZONE", "Asia/Shanghai"),
+		ICPNumber:     getEnv("ICP_NUMBER", ""),
+		PoliceNumber:  getEnv("POLICE_BEIAN_NUMBER", ""),
 	}
 
 	if cfg.IsProduction() {

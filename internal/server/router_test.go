@@ -87,6 +87,11 @@ func TestPublicPageDoesNotExposeAdminLogin(t *testing.T) {
 
 func newTestRouter(t *testing.T) http.Handler {
 	t.Helper()
+	return newTestRouterWithConfig(t, nil)
+}
+
+func newTestRouterWithConfig(t *testing.T, customize func(*config.Config)) http.Handler {
+	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+strings.ReplaceAll(t.Name(), "/", "_")+"?mode=memory&cache=shared"), &gorm.Config{})
 	if err != nil {
 		t.Fatalf("open test db: %v", err)
@@ -100,7 +105,7 @@ func newTestRouter(t *testing.T) http.Handler {
 			_ = sqlDB.Close()
 		}
 	})
-	router, _ := NewRouter(config.Config{
+	cfg := config.Config{
 		AppPort:       "8080",
 		AppEnv:        "test",
 		SessionSecret: "test-session-secret",
@@ -110,7 +115,11 @@ func newTestRouter(t *testing.T) http.Handler {
 		UploadDir:     "./data/uploads",
 		LandlordName:  "房东",
 		LandlordPhone: "13800000000",
-	}, db)
+	}
+	if customize != nil {
+		customize(&cfg)
+	}
+	router, _ := NewRouter(cfg, db)
 	return router
 }
 
@@ -126,4 +135,78 @@ func withProjectRoot(t *testing.T) {
 	t.Cleanup(func() {
 		_ = os.Chdir(original)
 	})
+}
+
+func TestPublicPageShowsFilingPlaceholderWhenNoICPNumber(t *testing.T) {
+	withProjectRoot(t)
+	router := newTestRouter(t)
+
+	body := getPublicPage(t, router, "/", "")
+
+	for _, want := range []string{"网站备案办理中", "网站主办者：", "联系电话："} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("public page should contain %q", want)
+		}
+	}
+	if strings.Contains(body, "beian.miit.gov.cn") {
+		t.Fatal("public page should not link to MIIT before an ICP number is configured")
+	}
+}
+
+func TestPublicPageShowsICPAndPoliceNumbersWhenConfigured(t *testing.T) {
+	withProjectRoot(t)
+	router := newTestRouterWithConfig(t, func(cfg *config.Config) {
+		cfg.ICPNumber = "京ICP备12345678号-1"
+		cfg.PoliceNumber = "京公网安备11010502030143号"
+	})
+
+	body := getPublicPage(t, router, "/", "")
+
+	for _, want := range []string{
+		`href="https://beian.miit.gov.cn/"`,
+		"京ICP备12345678号-1",
+		`href="https://beian.mps.gov.cn/#/query/webSearch?code=11010502030143"`,
+		"京公网安备11010502030143号",
+	} {
+		if !strings.Contains(body, want) {
+			t.Fatalf("public page should contain %q", want)
+		}
+	}
+	if strings.Contains(body, "网站备案办理中") {
+		t.Fatal("public page should not show the pending notice once an ICP number is set")
+	}
+}
+
+// Filing takes time, so the site must stay reachable by raw IP and port with
+// no host-based redirect.
+func TestPublicPageServedForIPAndPortHost(t *testing.T) {
+	withProjectRoot(t)
+	router := newTestRouter(t)
+
+	for _, host := range []string{"203.0.113.10:8080", "example.com", "localhost:8080"} {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.Host = host
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("host %q: status = %d, want %d", host, response.Code, http.StatusOK)
+		}
+		if location := response.Header().Get("Location"); location != "" {
+			t.Fatalf("host %q: unexpected redirect to %q", host, location)
+		}
+	}
+}
+
+func getPublicPage(t *testing.T, router http.Handler, path string, host string) string {
+	t.Helper()
+	request := httptest.NewRequest(http.MethodGet, path, nil)
+	if host != "" {
+		request.Host = host
+	}
+	response := httptest.NewRecorder()
+	router.ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d", response.Code, http.StatusOK)
+	}
+	return response.Body.String()
 }

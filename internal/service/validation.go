@@ -13,6 +13,8 @@ var (
 	namePattern   = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 ]+$`)
 	phonePattern  = regexp.MustCompile(`^1[3-9]\d{9}$`)
 	roomNoPattern = regexp.MustCompile(`^[\p{Han}A-Za-z0-9 ]+$`)
+	icpPattern    = regexp.MustCompile(`^\p{Han}ICP备\d{8,10}号(-\d{1,3})?$`)
+	policePattern = regexp.MustCompile(`^\p{Han}{1,2}公网安备(\d{12,14})号$`)
 )
 
 func validateName(value string) (string, error) {
@@ -57,4 +59,30 @@ func validateIntegerRange(value int, min int, max int, label string) error {
 		return fmt.Errorf("%s需为 %d-%d 之间的整数", label, min, max)
 	}
 	return nil
+}
+
+// validateICPNumber accepts an empty value (filing not finished yet) or a
+// number such as "京ICP备12345678号" / "京ICP备12345678号-1".
+func validateICPNumber(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if !icpPattern.MatchString(trimmed) {
+		return "", fmt.Errorf("ICP备案号格式不正确，例如：京ICP备12345678号-1")
+	}
+	return trimmed, nil
+}
+
+// validatePoliceNumber accepts an empty value or a number such as
+// "京公网安备11010502030143号".
+func validatePoliceNumber(value string) (string, error) {
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" {
+		return "", nil
+	}
+	if !policePattern.MatchString(trimmed) {
+		return "", fmt.Errorf("公安备案号格式不正确，例如：京公网安备11010502030143号")
+	}
+	return trimmed, nil
 }
