@@ -72,3 +72,12 @@ func (r *PushRepository) SaveTemplate(tmpl *model.PushTemplate) error {
 func (r *PushRepository) CreateLog(log *model.PushLog) error {
 	return r.db.Create(log).Error
 }
+
+// ListLogs returns the most recent push logs, newest first.
+func (r *PushRepository) ListLogs(limit int) ([]model.PushLog, error) {
+	var logs []model.PushLog
+	if err := r.db.Order("id DESC").Limit(limit).Find(&logs).Error; err != nil {
+		return nil, err
+	}
+	return logs, nil
+}

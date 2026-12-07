@@ -123,13 +123,27 @@ func NewRouter(cfg config.Config, db *gorm.DB) (*gin.Engine, *service.PushSchedu
 	return router, pushScheduler
 }
 
+// startPaymentGenerationTicker creates due rent bills once at startup and then
+// every hour. Generation is idempotent, so a frequent tick is cheap and keeps
+// bills from depending on when the process happened to start (a 24h ticker
+// anchored to startup produced bills at a different time of day after every
+// deploy).
 func startPaymentGenerationTicker(paymentService *service.PaymentService) {
-	ticker := time.NewTicker(24 * time.Hour)
+	generate := func() {
+		created, err := paymentService.GenerateDueRecordsForActiveTenants(time.Now())
+		if err != nil {
+			log.Printf("[payment-generation] failed: %v", err)
+			return
+		}
+		if created > 0 {
+			log.Printf("[payment-generation] created %d due bill(s)", created)
+		}
+	}
+	generate()
+	ticker := time.NewTicker(time.Hour)
 	go func() {
 		for range ticker.C {
-			if _, err := paymentService.GenerateDueRecordsForActiveTenants(time.Now()); err != nil {
-				log.Printf("generate due records: %v", err)
-			}
+			generate()
 		}
 	}()
 }

@@ -30,6 +30,7 @@ func (ps *PushScheduler) Start(ctx context.Context) {
 	// Tick every minute, but gate on HH:MM match inside tick()
 	ps.cron.AddFunc("0 * * * * *", func() { ps.tick() })
 	ps.cron.Start()
+	log.Printf("[push-scheduler] started (local time zone %s)", time.Local)
 
 	go func() {
 		<-ctx.Done()
@@ -43,9 +44,6 @@ func (ps *PushScheduler) tick() {
 		log.Printf("[push-scheduler] get config: %v", err)
 		return
 	}
-	if !config.Enabled {
-		return
-	}
 
 	now := time.Now()
 	if !ps.matchesPushTime(config.PushTime, now) {
@@ -55,6 +53,9 @@ func (ps *PushScheduler) tick() {
 		return
 	}
 
+	// The enabled check lives in SendReminder so a disabled day still leaves a
+	// "skipped" log instead of silently producing nothing.
+	log.Printf("[push-scheduler] firing at %s (push_time=%s enabled=%t)", now.Format("2006-01-02 15:04:05 -07:00"), config.PushTime, config.Enabled)
 	if err := ps.pushService.SendReminder(); err != nil {
 		log.Printf("[push-scheduler] send reminder: %v", err)
 	}

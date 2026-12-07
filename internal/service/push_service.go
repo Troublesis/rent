@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type PushService struct {
 	paymentService *PaymentService
 	settingsSvc    *SettingsService
 	httpClient     *http.Client
+	sendURL        string
 }
 
 func NewPushService(
@@ -39,6 +41,7 @@ func NewPushService(
 		paymentService: paymentService,
 		settingsSvc:    settingsSvc,
 		httpClient:     &http.Client{Timeout: 10 * time.Second},
+		sendURL:        pushPlusSendURL,
 	}
 }
 
@@ -236,7 +239,7 @@ func (s *PushService) sendToPushPlus(token, title, content string) (pushPlusResp
 		return pushPlusResponse{}, fmt.Errorf("marshal request: %w", err)
 	}
 
-	resp, err := s.httpClient.Post(pushPlusSendURL, "application/json", bytes.NewReader(bodyBytes))
+	resp, err := s.httpClient.Post(s.sendURL, "application/json", bytes.NewReader(bodyBytes))
 	if err != nil {
 		return pushPlusResponse{}, fmt.Errorf("http request: %w", err)
 	}
@@ -254,13 +257,18 @@ func (s *PushService) sendToPushPlus(token, title, content string) (pushPlusResp
 	return result, nil
 }
 
-// SendReminder scans due payments and sends push notification(s)
+// SendReminder scans due payments and sends push notification(s).
+//
+// Every outcome leaves a trace: a push_logs row (success / failed / skipped
+// with the reason) plus a journal line, so a missing reminder can always be
+// explained after the fact.
 func (s *PushService) SendReminder() error {
 	config, err := s.pushRepo.GetConfigOrCreate()
 	if err != nil {
 		return fmt.Errorf("get push config: %w", err)
 	}
 	if !config.Enabled {
+		s.createSkippedLog(config.PushMode, "推送已关闭")
 		return nil
 	}
 	token := s.resolveToken(config)
@@ -278,27 +286,23 @@ func (s *PushService) SendReminder() error {
 		return nil
 	}
 
-	// Materialize upcoming due rows ahead of time. Due records are normally
-	// generated only through "today", but in advance mode we notify about
-	// bills up to AdvanceDays in the future — those rows must exist before we
-	// query, or the reminder fires a day late.
-	lookahead := config.AdvanceDays
-	if lookahead < 0 {
-		lookahead = 0
-	}
-	if lookahead > 0 {
-		now := time.Now()
-		through := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, lookahead)
-		if _, err := s.paymentService.GenerateDueRecordsForActiveTenants(through); err != nil {
-			return fmt.Errorf("generate due records: %w", err)
-		}
+	// Always materialize bills before querying. Bills were previously created
+	// only by a 24h ticker anchored to the process start time (or by opening
+	// the payments page), so a bill due today usually did not exist yet at push
+	// time and the reminder arrived a day late. Generate through today, plus the
+	// look-ahead window in advance mode.
+	generated, err := s.paymentService.GenerateDueRecordsForActiveTenants(generationHorizon(time.Now(), config.AdvanceDays))
+	if err != nil {
+		return fmt.Errorf("generate due records: %w", err)
 	}
 
 	payments, err := s.queryDuePayments()
 	if err != nil {
 		return fmt.Errorf("query due payments: %w", err)
 	}
+	log.Printf("[push] reminder run: advance_days=%d generated_bills=%d due_payments=%d", config.AdvanceDays, generated, len(payments))
 	if len(payments) == 0 {
+		s.createSkippedLog(config.PushMode, "没有待收账单")
 		return nil
 	}
 
@@ -322,7 +326,7 @@ func (s *PushService) SendReminder() error {
 	paymentIDs := buildPaymentIDsJSON(payments)
 	for _, msg := range messages {
 		result, apiErr := s.sendToPushPlus(token, msg.Title, msg.Content)
-		log := &model.PushLog{
+		entry := &model.PushLog{
 			PushType:   model.PushTypeScheduled,
 			Mode:       config.PushMode,
 			Title:      msg.Title,
@@ -331,16 +335,19 @@ func (s *PushService) SendReminder() error {
 			PaymentIDs: paymentIDs,
 		}
 		if apiErr != nil {
-			log.Status = model.PushStatusFailed
-			log.ErrorMsg = apiErr.Error()
+			entry.Status = model.PushStatusFailed
+			entry.ErrorMsg = apiErr.Error()
 		} else if result.Code == 200 {
-			log.Status = model.PushStatusSuccess
-			log.PushPlusID = result.Data
+			entry.Status = model.PushStatusSuccess
+			entry.PushPlusID = result.Data
 		} else {
-			log.Status = model.PushStatusFailed
-			log.ErrorMsg = result.Msg
+			entry.Status = model.PushStatusFailed
+			entry.ErrorMsg = result.Msg
 		}
-		_ = s.pushRepo.CreateLog(log)
+		if err := s.pushRepo.CreateLog(entry); err != nil {
+			log.Printf("[push] save push log failed: %v", err)
+		}
+		log.Printf("[push] sent title=%q status=%s pushplus_id=%s err=%q", msg.Title, entry.Status, entry.PushPlusID, entry.ErrorMsg)
 	}
 	return nil
 }
@@ -410,6 +417,16 @@ func (s *PushService) SendTest(token, title, body string) error {
 	return nil
 }
 
+// generationHorizon is the last date (inclusive) bills must exist for: today,
+// pushed forward by the advance window. Negative offsets (delay mode) still
+// generate through today.
+func generationHorizon(now time.Time, advanceDays int) time.Time {
+	if advanceDays < 0 {
+		advanceDays = 0
+	}
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, now.Location()).AddDate(0, 0, advanceDays)
+}
+
 func (s *PushService) queryDuePayments() ([]model.Payment, error) {
 	config, err := s.pushRepo.GetConfigOrCreate()
 	if err != nil {
@@ -431,13 +448,16 @@ func (s *PushService) queryDuePayments() ([]model.Payment, error) {
 }
 
 func (s *PushService) createSkippedLog(mode, reason string) {
-	_ = s.pushRepo.CreateLog(&model.PushLog{
+	log.Printf("[push] skipped: %s", reason)
+	if err := s.pushRepo.CreateLog(&model.PushLog{
 		PushType:  model.PushTypeScheduled,
 		Mode:      mode,
 		Recipient: "landlord",
 		Status:    model.PushStatusSkipped,
 		ErrorMsg:  reason,
-	})
+	}); err != nil {
+		log.Printf("[push] save skipped log failed: %v", err)
+	}
 }
 
 func formatDateCN(t time.Time) string {
