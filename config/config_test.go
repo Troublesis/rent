@@ -7,6 +7,7 @@ import (
 
 func TestLoadUsesDevelopmentDefaults(t *testing.T) {
 	t.Setenv("APP_ENV", "")
+	t.Setenv("APP_HOST", "")
 	t.Setenv("APP_PORT", "")
 	t.Setenv("SESSION_SECRET", "")
 	t.Setenv("ADMIN_USERNAME", "")
@@ -21,8 +22,8 @@ func TestLoadUsesDevelopmentDefaults(t *testing.T) {
 	if cfg.AppPort != "8080" {
 		t.Fatalf("AppPort = %q, want 8080", cfg.AppPort)
 	}
-	if cfg.Addr() != ":8080" {
-		t.Fatalf("Addr = %q, want :8080", cfg.Addr())
+	if cfg.Addr() != "0.0.0.0:8080" {
+		t.Fatalf("Addr = %q, want 0.0.0.0:8080", cfg.Addr())
 	}
 	if cfg.IsProduction() {
 		t.Fatal("development config should not be production")
