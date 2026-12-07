@@ -271,7 +271,7 @@ and the Go app runs as a systemd service.
 | Domain        | `15158920228.xyz` — A record → this host |
 | TLS           | Let's Encrypt via Caddy (auto-renews)    |
 | Reverse proxy | Caddy `/etc/caddy/Caddyfile`             |
-| App process   | `systemd` unit `rent.service`            |
+| App process   | `systemd` unit `rent-app.service`            |
 | App binding   | `127.0.0.1:8080` (localhost only)        |
 
 ### Daily operations
@@ -288,7 +288,7 @@ make logs-caddy    # Caddy / TLS logs
 make restart
 
 # Deploy a new build
-make deploy        # = go build + systemctl restart rent
+make deploy        # = go build + systemctl restart rent-app
 
 # Reload Caddy (after editing /etc/caddy/Caddyfile)
 make reload-caddy

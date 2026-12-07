@@ -1,6 +1,6 @@
 BINARY  := rent-app
 CMD     := ./cmd/server
-SERVICE := rent
+SERVICE := rent-app
 GOBIN   := $(shell go env GOPATH)/bin
 AIR     := $(GOBIN)/air
 
